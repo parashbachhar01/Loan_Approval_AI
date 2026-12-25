@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loan Approval AI</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#f3f5f9; margin:0; color:#1d2433; }
+  header { background:#1f3a68; color:white; padding:18px 28px; }
+  header h1 { margin:0; font-size:22px; }
+  header p { margin:4px 0 0; opacity:.8; font-size:14px; }
+  main { max-width:980px; margin:24px auto; padding:0 16px; display:grid; gap:20px;
+         grid-template-columns:1fr 1fr; }
+  @media (max-width:760px){ main{grid-template-columns:1fr;} }
+  .card { background:white; border-radius:10px; padding:20px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+  .card.wide { grid-column:1 / -1; }
+  h2 { margin-top:0; font-size:17px; }
+  label { display:block; font-size:13px; margin-top:10px; color:#4a5568; }
+  input { width:100%; padding:8px; margin-top:3px; border:1px solid #cbd2dc; border-radius:6px;
+          box-sizing:border-box; font-size:14px; }
+  button { margin-top:16px; padding:10px 18px; background:#1f3a68; color:white; border:0;
+           border-radius:6px; font-size:15px; cursor:pointer; }
+  button:hover { background:#2b4f90; }
+  #result { margin-top:16px; padding:14px; border-radius:8px; font-size:16px; display:none; }
+  .ok  { background:#e3f6e8; color:#14632e; }
+  .bad { background:#fde8e8; color:#9b1c1c; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:6px 8px; border-bottom:1px solid #e5e9f0; text-align:left; }
+  th { background:#f3f5f9; }
+  .pill { padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; }
+  .pill.APPROVED { background:#e3f6e8; color:#14632e; }
+  .pill.REJECTED { background:#fde8e8; color:#9b1c1c; }
+  .stats { display:flex; gap:12px; }
+  .stat { flex:1; background:#f3f5f9; border-radius:8px; padding:10px; text-align:center; }
+  .stat b { font-size:22px; display:block; }
+  .emi-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:12px; }
+  .emi-grid div { background:#f3f5f9; border-radius:8px; padding:10px; text-align:center; }
+  .emi-grid b { display:block; font-size:16px; }
+  .factor { display:flex; justify-content:space-between; gap:12px; padding:7px 0;
+            border-bottom:1px solid #edf0f5; font-size:13px; }
+  .factor:last-child { border-bottom:0; }
+  .positive { color:#14632e; }
+  .negative { color:#9b1c1c; }
+  @media (max-width:760px){ .emi-grid{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<header>
+  <h1>Loan Approval AI</h1>
+  <p>Browser &rarr; API &rarr; Machine Learning model &rarr; Database</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>1. New loan application</h2>
+    <form id="form">
+      <label>Applicant name <input name="applicant_name" value="Ram Sharma" required></label>
+      <label>Age <input name="age" type="number" value="35" required></label>
+      <label>Yearly income <input name="income" type="number" value="60000" required></label>
+      <label>Loan amount wanted <input name="loan_amount" type="number" value="12000" required></label>
+      <label>Credit score (300-850) <input name="credit_score" type="number" value="700" required></label>
+      <label>Years employed <input name="employment_years" type="number" step="0.1" value="8" required></label>
+      <label>Existing debt <input name="existing_debt" type="number" value="8000" required></label>
+      <label>Annual interest rate (%) <input name="annual_interest_rate" type="number" step="0.1" value="10.5" required></label>
+      <label>Loan tenure (years) <input name="tenure_years" type="number" step="1" value="5" required></label>
+      <button type="submit">Ask the AI</button>
+    </form>
+    <div id="result"></div>
+  </section>
+
+  <section class="card">
+    <h2>2. Live statistics (from the database)</h2>
+    <div class="stats">
+      <div class="stat"><b id="s-total">0</b>Total</div>
+      <div class="stat"><b id="s-ok">0</b>Approved</div>
+      <div class="stat"><b id="s-bad">0</b>Rejected</div>
+    </div>
+    <p style="font-size:13px;color:#4a5568;margin-top:16px">
+      Every time you press <i>Ask the AI</i>, the application and the AI's answer are saved
+      in the database (<code>loans.db</code>). This table below reads them back.
+    </p>
+  </section>
+
+  <section class="card wide">
+    <h2>3. Past decisions (history)</h2>
+    <table>
+      <thead><tr><th>#</th><th>Name</th><th>Income</th><th>Loan</th><th>Credit</th>
+        <th>Decision</th><th>Confidence</th><th>Time</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+async function refresh() {
+  const [stats, hist] = await Promise.all([
+    fetch("/stats").then(r => r.json()),
+    fetch("/history?limit=10").then(r => r.json()),
+  ]);
+  document.getElementById("s-total").textContent = stats.total;
+  document.getElementById("s-ok").textContent = stats.approved;
+  document.getElementById("s-bad").textContent = stats.rejected;
+  document.getElementById("history").innerHTML = hist.map(h => `
+    <tr><td>${h.id}</td><td>${h.applicant_name}</td><td>${h.income}</td>
+        <td>${h.loan_amount}</td><td>${h.credit_score}</td>
+        <td><span class="pill ${h.decision}">${h.decision}</span></td>
+        <td>${Math.round(h.probability * 100)}%</td><td>${h.created_at}</td></tr>`).join("");
+}
+
+document.getElementById("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  for (const k in data) if (k !== "applicant_name") data[k] = Number(data[k]);
+
+  const res = await fetch("/predict", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const box = document.getElementById("result");
+  box.style.display = "block";
+  if (!res.ok) {
+    box.className = "bad";
+    box.textContent = "Invalid input - please check the values.";
+    return;
+  }
+  const out = await res.json();
+  const ok = out.decision === "APPROVED";
+  box.className = ok ? "ok" : "bad";
+  const factors = out.explanation.map(f => `
+    <div class="factor">
+      <span><b>${f.feature}</b><br><small>Value ${f.value}, typical ${f.median}</small></span>
+      <span class="${f.impact > 0 ? 'positive' : 'negative'}">
+        ${f.impact > 0 ? '+' : ''}${Math.round(f.impact * 100)} pp
+      </span>
+    </div>`).join("");
+  box.innerHTML = `
+    <b>${out.decision}</b> - approval probability ${Math.round(out.probability * 100)}%
+    <br><b>Risk level:</b> ${out.risk_level}
+    <h3 style="margin:14px 0 6px">Estimated repayment</h3>
+    <div class="emi-grid">
+      <div><b>${out.emi.monthly_emi.toLocaleString()}</b>Monthly EMI</div>
+      <div><b>${out.emi.total_interest.toLocaleString()}</b>Total interest</div>
+      <div><b>${out.emi.total_payment.toLocaleString()}</b>Total payment</div>
+    </div>
+    <p style="font-size:13px;margin:10px 0 6px">
+      Debt ratio: ${(out.debt_ratio * 100).toFixed(1)}% |
+      Loan-to-income ratio: ${(out.loan_ratio * 100).toFixed(1)}%
+    </p>
+    <h3 style="margin:10px 0 4px">Top factors</h3>
+    ${factors}
+    <p style="font-size:12px;color:#667085">Explanation is a local model comparison:
+      each factor shows how approval probability changes when that value is replaced
+      by the typical training-data value.</p>`;
+  refresh();
+});
+
+refresh();
+</script>
+</body>
+</html>

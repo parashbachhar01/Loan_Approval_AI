@@ -1,0 +1,25 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# Trained model artifacts
+*.pkl
+*.pickle
+*.joblib
+*.h5
+*.hdf5
+*.keras
+
+# Generated project data and outputs
+/loan_data_raw.csv
+/loan_data_clean.csv
+/eda_charts/
+/dashboard.html
+/loans.db
+/loans.db-shm
+/loans.db-wal
